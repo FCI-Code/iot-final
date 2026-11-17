@@ -2,53 +2,54 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
-#include "driver/i2c_master.h"
-#include "esp_adc/adc_oneshot.h"
-#include "esp_adc/adc_cali_scheme.h"
-#include "esp_rom_sys.h"
+#include "driver/i2c.h"
+#include "driver/adc.h"
 #include "esp_timer.h"
+#include "rom/ets_sys.h"
 #include "config.h"
 #include "sensores.h"
 
+#define BMP180_ENDERECO 0x77
 #define BMP180_OSS 3
+#define I2C_TIMEOUT pdMS_TO_TICKS(100)
 
-static adc_oneshot_unit_handle_t adc;
-static adc_cali_handle_t cali;
-static i2c_master_dev_handle_t bmp;
 static bool bmp_ok;
 static int16_t ac1, ac2, ac3, b1, b2, mc, md;
 static uint16_t ac4, ac5, ac6;
-static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
-static esp_err_t bmp_ler(uint8_t reg, uint8_t *buf, size_t n) {
-  return i2c_master_transmit_receive(bmp, &reg, 1, buf, n, 100);
+static esp_err_t i2c_ler(uint8_t end, uint8_t reg, uint8_t *buf, size_t n) {
+  i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+  i2c_master_start(cmd);
+  i2c_master_write_byte(cmd, end << 1 | I2C_MASTER_WRITE, true);
+  i2c_master_write_byte(cmd, reg, true);
+  i2c_master_start(cmd);
+  i2c_master_write_byte(cmd, end << 1 | I2C_MASTER_READ, true);
+  i2c_master_read(cmd, buf, n, I2C_MASTER_LAST_NACK);
+  i2c_master_stop(cmd);
+  esp_err_t err = i2c_master_cmd_begin(I2C_NUM_0, cmd, I2C_TIMEOUT);
+  i2c_cmd_link_delete(cmd);
+  return err;
+}
+
+static esp_err_t i2c_escrever(uint8_t end, uint8_t *buf, size_t n) {
+  i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+  i2c_master_start(cmd);
+  i2c_master_write_byte(cmd, end << 1 | I2C_MASTER_WRITE, true);
+  i2c_master_write(cmd, buf, n, true);
+  i2c_master_stop(cmd);
+  esp_err_t err = i2c_master_cmd_begin(I2C_NUM_0, cmd, I2C_TIMEOUT);
+  i2c_cmd_link_delete(cmd);
+  return err;
 }
 
 static esp_err_t bmp_escrever(uint8_t reg, uint8_t valor) {
   uint8_t buf[] = {reg, valor};
-  return i2c_master_transmit(bmp, buf, sizeof(buf), 100);
+  return i2c_escrever(BMP180_ENDERECO, buf, sizeof(buf));
 }
 
 static bool bmp180_iniciar(void) {
-  i2c_master_bus_config_t bus_cfg = {
-    .i2c_port = I2C_NUM_0,
-    .sda_io_num = PINO_I2C_SDA,
-    .scl_io_num = PINO_I2C_SCL,
-    .clk_source = I2C_CLK_SRC_DEFAULT,
-    .glitch_ignore_cnt = 7,
-    .flags.enable_internal_pullup = true,
-  };
-  i2c_device_config_t dev_cfg = {
-    .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-    .device_address = 0x77,
-    .scl_speed_hz = 100000,
-  };
-  i2c_master_bus_handle_t bus;
   uint8_t c[22];
-  if (i2c_new_master_bus(&bus_cfg, &bus) != ESP_OK ||
-      i2c_master_bus_add_device(bus, &dev_cfg, &bmp) != ESP_OK ||
-      bmp_ler(0xAA, c, sizeof(c)) != ESP_OK) return false;
-
+  if (i2c_ler(BMP180_ENDERECO, 0xAA, c, sizeof(c)) != ESP_OK) return false;
 #define PALAVRA(i) (c[i] << 8 | c[i + 1])
   ac1 = PALAVRA(0);  ac2 = PALAVRA(2);  ac3 = PALAVRA(4);
   ac4 = PALAVRA(6);  ac5 = PALAVRA(8);  ac6 = PALAVRA(10);
@@ -58,21 +59,23 @@ static bool bmp180_iniciar(void) {
 
 bool sensores_iniciar(void) {
   gpio_config(&(gpio_config_t){
-    .pin_bit_mask = BIT64(PINO_DHT),
-    .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+    .pin_bit_mask = BIT(PINO_DHT),
+    .mode = GPIO_MODE_OUTPUT_OD,
     .pull_up_en = GPIO_PULLUP_ENABLE,
   });
   gpio_set_level(PINO_DHT, 1);
 
-  adc_oneshot_new_unit(&(adc_oneshot_unit_init_cfg_t){.unit_id = ADC_UNIT_1}, &adc);
-  adc_oneshot_chan_cfg_t canal = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12};
-  adc_oneshot_config_channel(adc, CANAL_MQ135, &canal);
-  adc_oneshot_config_channel(adc, CANAL_SOLO, &canal);
-  adc_oneshot_config_channel(adc, CANAL_LDR, &canal);
-  adc_cali_create_scheme_line_fitting(&(adc_cali_line_fitting_config_t){
-    .unit_id = ADC_UNIT_1, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12, .default_vref = 1100,
-  }, &cali);
+  adc_init(&(adc_config_t){.mode = ADC_READ_TOUT_MODE, .clk_div = 8});
 
+  i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER);
+  i2c_param_config(I2C_NUM_0, &(i2c_config_t){
+    .mode = I2C_MODE_MASTER,
+    .sda_io_num = PINO_I2C_SDA,
+    .sda_pullup_en = GPIO_PULLUP_ENABLE,
+    .scl_io_num = PINO_I2C_SCL,
+    .scl_pullup_en = GPIO_PULLUP_ENABLE,
+    .clk_stretch_tick = 300,
+  });
   return bmp_ok = bmp180_iniciar();
 }
 
@@ -89,8 +92,8 @@ void ler_dht11(float *temp, float *umid) {
   *temp = *umid = NAN;
 
   gpio_set_level(PINO_DHT, 0);
-  esp_rom_delay_us(20000);
-  portENTER_CRITICAL(&mux);
+  vTaskDelay(pdMS_TO_TICKS(20) + 1);  // ≥ 18 ms com tick de 10 ms
+  portENTER_CRITICAL();
   gpio_set_level(PINO_DHT, 1);
   bool ok = esperar(1, 100) >= 0 && esperar(0, 100) >= 0 && esperar(1, 100) >= 0;
   // Cada bit: ~50 µs em LOW, depois HIGH de ~27 µs (0) ou ~70 µs (1)
@@ -99,7 +102,7 @@ void ler_dht11(float *temp, float *umid) {
     ok = alto >= 0;
     d[i / 8] = d[i / 8] << 1 | (alto > 40);
   }
-  portEXIT_CRITICAL(&mux);
+  portEXIT_CRITICAL();
 
   if (!ok || d[4] != (uint8_t)(d[0] + d[1] + d[2] + d[3])) return;
   *umid = d[0] + d[1] * 0.1f;
@@ -110,13 +113,13 @@ float ler_pressao_mar(void) {
   uint8_t d[3];
   if (!bmp_ok || bmp_escrever(0xF4, 0x2E) != ESP_OK) return NAN;
   vTaskDelay(pdMS_TO_TICKS(20));
-  if (bmp_ler(0xF6, d, 2) != ESP_OK) return NAN;
+  if (i2c_ler(BMP180_ENDERECO, 0xF6, d, 2) != ESP_OK) return NAN;
   int32_t ut = d[0] << 8 | d[1];
 
   if (bmp_escrever(0xF4, 0x34 | BMP180_OSS << 6) != ESP_OK) return NAN;
   vTaskDelay(pdMS_TO_TICKS(40));
-  if (bmp_ler(0xF6, d, 3) != ESP_OK) return NAN;
-  int32_t up = (d[0] << 16 | d[1] << 8 | d[2]) >> (8 - BMP180_OSS);
+  if (i2c_ler(BMP180_ENDERECO, 0xF6, d, 3) != ESP_OK) return NAN;
+  int32_t up = ((int32_t)d[0] << 16 | d[1] << 8 | d[2]) >> (8 - BMP180_OSS);
 
   // Compensação conforme o datasheet do BMP180
   int32_t x1 = (ut - ac6) * ac5 >> 15;
@@ -137,33 +140,23 @@ float ler_pressao_mar(void) {
   return p / 100.0f / powf(1 - ALTITUDE_M / 44330.0f, 5.255f);
 }
 
-static int media_bruta(int canal) {
-  int soma = 0, v;
-  for (int i = 0; i < 10; i++) {
-    adc_oneshot_read(adc, canal, &v);
+// Média de 16 leituras do A0, em mV no pino
+static float ler_a0_mv(void) {
+  uint32_t soma = 0;
+  uint16_t v;
+  for (int i = 0; i < 16; i++) {
+    if (adc_read(&v) != ESP_OK) return NAN;
     soma += v;
   }
-  return soma / 10;
+  return soma / 16.0f * A0_MV_FUNDO_ESCALA / 1023.0f;
 }
 
-float ler_ppm(void) {
-  int mv;
-  if (adc_cali_raw_to_voltage(cali, media_bruta(CANAL_MQ135), &mv) != ESP_OK) return NAN;
-  float vout = mv / 1000.0f * MQ135_FATOR_DIVISOR;
-  if (vout < 0.05f) return NAN;
-  float rs = MQ135_RL * (MQ135_VCC - vout) / vout;
+float ler_ppm(int *mv, float *rs_kohm) {
+  float v = ler_a0_mv();
+  *mv = isnan(v) ? -1 : (int)v;
+  float vout = v / 1000.0f * MQ135_FATOR_DIVISOR;
+  *rs_kohm = NAN;
+  if (isnan(vout) || vout < 0.05f) return NAN;
+  float rs = *rs_kohm = MQ135_RL * (MQ135_VCC - vout) / vout;
   return powf(10, (log10f(rs / MQ135_R0) - MQ135_B) / MQ135_M);
-}
-
-float ler_solo(int *bruto) {
-  *bruto = media_bruta(CANAL_SOLO);
-  // Extremos indicam sensor desconectado ou em curto
-  if (*bruto <= 10 || *bruto >= 4090) return NAN;
-  // Capacitivo: mais úmido = leitura menor
-  float pct = 100.0f * (SOLO_BRUTO_SECO - *bruto) / (SOLO_BRUTO_SECO - SOLO_BRUTO_UMIDO);
-  return fminf(fmaxf(pct, 0), 100);
-}
-
-float ler_luz(void) {
-  return 100.0f * media_bruta(CANAL_LDR) / 4095.0f;
 }
