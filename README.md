@@ -27,6 +27,7 @@ main/
   sensores.c   DHT11, BMP180 (I2C) e MQ-135 (A0)
   main.c       chuva, LED, buzzer, riscos e alertas
 ferramentas/
+  apresentar.bat    compila, grava na placa e abre o monitor (dois cliques)
   ver-estacao.bat   abre o monitor serial (COM11) com dois cliques
   ver-estacao.py    monitor que coloca data e hora do PC em cada linha
   mapeador-pinos/   firmware de diagnóstico que descobre o que está ligado em cada pino
@@ -44,6 +45,12 @@ python $IDF_PATH/tools/idf.py -p COM11 flash monitor
 ```
 
 No Windows, se a pasta do projeto tiver um caminho longo, use um diretório de build curto com `-B`, por exemplo `-B C:\b8266`.
+
+## Apresentar (placa compartilhada)
+
+Como todos usam a mesma placa, ela pode estar com outro firmware gravado. Nesse caso o monitor mostra caracteres estranhos, porque o outro programa fala em outra velocidade serial. Para não depender do que estava lá, dê dois cliques em `ferramentas/apresentar.bat`: ele compila, grava o firmware da estação e abre o monitor, reiniciando a placa para mostrar as primeiras leituras. Para outra porta: `apresentar.bat COM5`. Os caminhos do Python e do SDK ficam no início do arquivo.
+
+O `ver-estacao.py` também avisa quando os dados chegam ilegíveis e explica o erro quando a porta está ocupada ou não existe.
 
 ## Ver as leituras
 
