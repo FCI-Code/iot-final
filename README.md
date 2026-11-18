@@ -27,7 +27,8 @@ main/
   sensores.c   DHT11, BMP180 (I2C) e MQ-135 (A0)
   main.c       chuva, LED, buzzer, riscos e alertas
 ferramentas/
-  ver-estacao.bat   abre o monitor serial (COM11, 115200) com dois cliques
+  ver-estacao.bat   abre o monitor serial (COM11) com dois cliques
+  ver-estacao.py    monitor que coloca data e hora do PC em cada linha
   mapeador-pinos/   firmware de diagnóstico que descobre o que está ligado em cada pino
 ```
 
@@ -49,25 +50,27 @@ No Windows, se a pasta do projeto tiver um caminho longo, use um diretório de b
 Dê dois cliques em `ferramentas/ver-estacao.bat` ou, no PowerShell, com o pyserial instalado:
 
 ```sh
-python -m serial.tools.miniterm --raw --eol LF COM11 115200
+python ferramentas/ver-estacao.py COM11
 ```
 
-Para sair, `Ctrl + ]`. A cada 5 s sai uma linha como:
+Para sair, `Ctrl + C`. A ESP não tem relógio, então o horário de cada linha vem do PC:
 
 ```
-T=26.2C UR=42% DPV=1.97kPa P=997.4hPa Ar=89ppm(358mV Rs=129.4k) Chuva=nao Antracnose=baixo Oidio=baixo
+17/11/2026 14:02:10 [CLIMA] T=26.2C UR=42% DPV=1.97kPa Chuva=nao Antracnose=baixo Oidio=baixo
+17/11/2026 14:02:10 [AR] 89ppm (358mV Rs=129.4k)
+17/11/2026 14:02:10 [PRESSAO] 997.4hPa
 ```
 
-| Campo | Origem | Significado |
-|---|---|---|
-| `T`, `UR` | DHT11 | temperatura (°C) e umidade relativa (%) |
-| `DPV` | calculado | déficit de pressão de vapor (kPa) |
-| `P` | BMP180 | pressão ao nível do mar (hPa) |
-| `Ar` | MQ-135 | qualidade do ar (ppm); entre parênteses, tensão no A0 e Rs para calibração |
-| `Chuva` | sensor de chuva | `sim` / `nao` |
-| `Antracnose`, `Oidio` | calculado | risco: `baixo`, `moderado` ou `alto` |
+Cada grupo tem o próprio intervalo, definido no início de `main/main.c`. Todos são lidos logo ao ligar.
 
-`nan` indica sensor sem leitura, acompanhado de `[ALERTA] falha_sensor: ...`.
+| Log | Sensor | Intervalo | Campos |
+|---|---|---|---|
+| `[CLIMA]` | DHT11 | 1 min (`INTERVALO_CLIMA_MS`) | `T` (°C), `UR` (%), `DPV` (kPa), `Chuva`, riscos de `Antracnose` e `Oidio` |
+| `[AR]` | MQ-135 | 5 min (`INTERVALO_AR_MS`) | ppm; entre parênteses, tensão no A0 e Rs para calibração |
+| `[PRESSAO]` | BMP180 | 15 min (`INTERVALO_PRESSAO_MS`) | pressão ao nível do mar (hPa) |
+| `[ALERTA] chuva_inicio` / `chuva_fim` | sensor de chuva | na hora em que muda | — |
+
+`nan` indica sensor sem leitura, acompanhado de `[ALERTA] falha_sensor: <sensor>`.
 
 ## Mapeador de pinos
 
