@@ -58,6 +58,12 @@ Valores indicativos, a ajustar com um agrônomo:
 
 Alertas (`solo_seco`, `estresse_calor` ≥ 38 °C, `ar_seco` UR < 30 %, `risco_antracnose_alto`, `falha_sensor`) repetem no máximo uma vez por hora.
 
-## Próximos passos
+## Referências
 
-- **Integração via Wi-Fi + MQTT/JSON**: publicar telemetria e alertas, receber comandos remotos (irrigar, parar, alterar configuração salva na flash), status online/offline com Last Will e horário via NTP. Usar broker próprio com autenticação, já que o tópico de comando aciona a bomba.
+- https://repositorio.ufrn.br/server/api/core/bitstreams/c1e4c3e1-ee7a-4008-be95-ccc207d6618a/content
+- https://congressos.ifsp.edu.br/conict/article/view/994
+- https://repositorio.ufrn.br/server/api/core/bitstreams/0efd4c2d-651d-43fa-8bba-5feb63a92951/content
+- https://repositorio.ufrn.br/server/api/core/bitstreams/3414a0d3-34e7-41a6-ad04-0a174984087f/content
+- https://recital.almenara.ifnmg.edu.br/recital/article/view/310
+- https://repositorio.ufrn.br/server/api/core/bitstreams/a116ade2-231c-4cb0-a761-60890ce006fb/content
+- https://www.researchgate.net/profile/Camillo-Delfino/publication/384097470_OBTENCAO_DE_POLIURETANOS_RIGIDOS_EXPANDIDOS_A_PARTIR_DO_LIQUIDO_DA_CASTANHA-DE-CAJU_HIDROXILADO/links/66ea76b201cba963bf265d9f/OBTENCAO-DE-POLIURETANOS-RIGIDOS-EXPANDIDOS-A-PARTIR-DO-LIQUIDO-DA-CASTANHA-DE-CAJU-HIDROXILADO.pdf
